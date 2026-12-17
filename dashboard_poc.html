@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EduTrack | Alerta temprana</title>
+<style>
+:root { --tinta:#16202c; --suave:#52606f; --linea:#cdd7e2; --azul:#1f5fa8; --nivel:#1e6b34; --fondo-nivel:#e3f3e7; }
+* { box-sizing:border-box; }
+body { margin:0; font:16px/1.5 Arial,sans-serif; color:var(--tinta); background:#f2f5f9; }
+header { background:var(--azul); color:#fff; padding:16px 32px; display:flex; justify-content:space-between; align-items:baseline; gap:16px; flex-wrap:wrap; }
+h1 { font-size:24px; margin:0; } h2 { font-size:18px; margin:0 0 12px; } p { margin:0 0 8px; }
+main { max-width:1180px; margin:0 auto; padding:20px 24px; display:grid; grid-template-columns:minmax(0,5fr) minmax(0,6fr); gap:20px; }
+section { background:#fff; border:1px solid var(--linea); border-radius:10px; padding:18px 20px; }
+.perfiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:16px; }
+button { min-height:44px; font:inherit; color:var(--tinta); background:#fff; border:1px solid #7b8997; border-radius:6px; cursor:pointer; }
+button:hover, button[aria-pressed=true] { border-color:var(--azul); background:#e6eef8; font-weight:bold; }
+button:focus-visible, input:focus-visible { outline:3px solid #6aa0de; outline-offset:2px; }
+.dato { margin-bottom:10px; } .dato label { display:flex; justify-content:space-between; } .dato output { font-weight:bold; }
+input[type=range] { width:100%; height:26px; accent-color:var(--azul); }
+#resultado { border:2px solid var(--nivel); background:var(--fondo-nivel); border-radius:8px; padding:16px 18px; margin-bottom:16px; }
+#nivel { font-size:30px; font-weight:bold; color:var(--nivel); line-height:1.2; }
+.barra { display:grid; grid-template-columns:130px 1fr 64px; gap:10px; align-items:center; margin-bottom:8px; }
+.pista { height:18px; background:#e3e9f0; border-radius:4px; overflow:hidden; } .pista div { height:100%; transition:width .25s; }
+.barra span:last-child { text-align:right; font-weight:bold; }
+.nota { color:var(--suave); font-size:15px; margin:14px 0 0; }
+@media (max-width:800px) { main { grid-template-columns:1fr; padding:16px; } }
+@media (prefers-reduced-motion:reduce) { .pista div { transition:none; } }
+</style>
+</head>
+<body>
+<header><h1>EduTrack: alerta temprana</h1><span>Prueba de concepto con datos simulados</span></header>
+<main>
+  <section aria-labelledby="t1">
+    <h2 id="t1">Datos del estudiante</h2>
+    <div class="perfiles" id="perfiles"></div>
+    <div id="controles"></div>
+  </section>
+  <section aria-labelledby="t2">
+    <h2 id="t2">Resultado del modelo</h2>
+    <div id="resultado" role="status"><div id="nivel"></div><p id="accion" style="margin:6px 0 0"></p></div>
+    <h2>Probabilidad de cada nivel</h2>
+    <div id="barras"></div>
+    <h2 style="margin-top:18px">Qué pesa más en el modelo</h2>
+    <div id="importancia"></div>
+    <p class="nota">El resultado es una ayuda para el docente. El modelo no toma decisiones sobre ningún estudiante.</p>
+  </section>
+</main>
+<script src="modelo_ews.js"></script>
+<script>
+const CAMPOS = [
+  { id: 'promedio', texto: 'Promedio de notas', min: 1, max: 5, paso: 0.1, formato: (v) => v.toFixed(1) },
+  { id: 'inasistencia', texto: 'Inasistencia', min: 0, max: 50, paso: 1, formato: (v) => v + ' %' },
+  { id: 'tareas', texto: 'Tareas entregadas', min: 10, max: 100, paso: 1, formato: (v) => v + ' %' },
+  { id: 'tendencia', texto: 'Tendencia de las notas', min: -1, max: 1, paso: 1, formato: (v) => ['Baja', 'Estable', 'Sube'][v + 1] },
+  { id: 'uso', texto: 'Uso de la plataforma', min: 0, max: 100, paso: 1, formato: (v) => v + ' %' }
+];
+const PERFILES = { 'Estudiante A': [4.5, 2, 98, 1, 85], 'Estudiante B': [3.2, 15, 75, 0, 55], 'Estudiante C': [2.1, 32, 35, -1, 20], 'Estudiante D': [2.9, 22, 55, -1, 35] };
+const ESTILO = [
+  { color: '#1e6b34', fondo: '#e3f3e7', accion: 'Mantener el seguimiento normal.' },
+  { color: '#8a5a00', fondo: '#fdf1d6', accion: 'Asignar refuerzo y revisar la asistencia en dos semanas.' },
+  { color: '#b3261e', fondo: '#fbe5e3', accion: 'Hablar con el estudiante y citar al acudiente esta semana.' }
+];
+const $ = (id) => document.getElementById(id);
+
+// Recorre los 120 árboles y promedia sus probabilidades
+function predecir(entrada) {
+  const valores = entrada.map(Math.fround); // misma precisión que usa scikit-learn
+  const suma = [0, 0, 0];
+  for (const arbol of MODELO.arboles) {
+    let nodo = arbol[0];
+    while (nodo.length === 4) nodo = arbol[valores[nodo[0]] <= nodo[1] ? nodo[2] : nodo[3]];
+    nodo.forEach((p, i) => { suma[i] += p; });
+  }
+  return suma.map((s) => s / MODELO.arboles.length);
+}
+
+function fila(texto, valor, color, etiqueta) {
+  const div = document.createElement('div');
+  div.className = 'barra';
+  div.innerHTML = '<span></span><div class="pista"><div></div></div><span></span>';
+  div.children[0].textContent = texto;
+  div.querySelector('.pista div').style.cssText = `width:${valor * 100}%;background:${color}`;
+  div.children[2].textContent = etiqueta;
+  return div;
+}
+const porcentaje = (v) => (v * 100).toFixed(1).replace('.', ',') + ' %';
+
+function actualizar() {
+  const valores = CAMPOS.map((c) => Number($(c.id).value));
+  CAMPOS.forEach((c, i) => { $('v-' + c.id).textContent = c.formato(valores[i]); });
+  const p = predecir(valores);
+  const nivel = p.indexOf(Math.max(...p));
+  $('resultado').style.setProperty('--nivel', ESTILO[nivel].color);
+  $('resultado').style.setProperty('--fondo-nivel', ESTILO[nivel].fondo);
+  $('nivel').textContent = MODELO.niveles[nivel];
+  $('accion').textContent = ESTILO[nivel].accion;
+  $('barras').replaceChildren(...p.map((v, i) => fila(MODELO.niveles[i], v, ESTILO[i].color, porcentaje(v))));
+  document.querySelectorAll('#perfiles button').forEach((b) => b.setAttribute('aria-pressed', PERFILES[b.textContent].every((v, i) => v === valores[i])));
+}
+
+CAMPOS.forEach((c) => {
+  const div = document.createElement('div');
+  div.className = 'dato';
+  div.innerHTML = `<label for="${c.id}">${c.texto}<output id="v-${c.id}"></output></label><input type="range" id="${c.id}" min="${c.min}" max="${c.max}" step="${c.paso}">`;
+  $('controles').append(div);
+  $(c.id).addEventListener('input', actualizar);
+});
+const cargar = (valores) => { CAMPOS.forEach((c, i) => { $(c.id).value = valores[i]; }); actualizar(); };
+Object.entries(PERFILES).forEach(([nombre, valores]) => {
+  const boton = document.createElement('button');
+  boton.type = 'button';
+  boton.textContent = nombre;
+  boton.addEventListener('click', () => cargar(valores));
+  $('perfiles').append(boton);
+});
+CAMPOS.map((c) => [c.texto, MODELO.importancia[c.id]]).sort((a, b) => b[1] - a[1])
+  .forEach(([t, v]) => $('importancia').append(fila(t.replace(' de notas', '').replace(' de las notas', '').replace(' de la plataforma', '').replace(' entregadas', ''), v, '#1f5fa8', porcentaje(v))));
+cargar(PERFILES['Estudiante A']);
+</script>
+</body>
+</html>
