@@ -1,0 +1,20 @@
+name: Pruebas
+on: push
+permissions:
+  contents: write
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Organizar archivos
+        if: hashFiles('poc_ml_edutrack.zip') != ''
+        run: |
+          unzip -q poc_ml_edutrack.zip
+          cp -r poc_ml_edutrack/. .
+          rm -r poc_ml_edutrack poc_ml_edutrack.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Agregar prueba de concepto"
+          git push
